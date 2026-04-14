@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Volatility Zone Calculator</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0d0f14; color: #e2e8f0; font-family: 'Courier New', monospace; min-height: 100vh; padding: 24px; }
+  h1 { font-size: 1.3rem; letter-spacing: 0.15em; text-transform: uppercase; color: #f0b429; margin-bottom: 4px; }
+  .subtitle { font-size: 0.7rem; color: #64748b; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 28px; }
+  .panel { background: #151820; border: 1px solid #1e2330; border-radius: 6px; padding: 20px; margin-bottom: 20px; }
+  .panel h2 { font-size: 0.7rem; letter-spacing: 0.2em; text-transform: uppercase; color: #f0b429; margin-bottom: 16px; border-bottom: 1px solid #1e2330; padding-bottom: 8px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  label { font-size: 0.65rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.08em; display: block; margin-bottom: 4px; }
+  input, select { background: #0d0f14; border: 1px solid #2d3346; border-radius: 4px; color: #e2e8f0; font-family: 'Courier New', monospace; font-size: 0.85rem; padding: 8px 10px; width: 100%; }
+  input:focus, select:focus { outline: none; border-color: #f0b429; }
+  .field { flex: 1; min-width: 140px; }
+  button { background: #f0b429; color: #0d0f14; border: none; border-radius: 4px; font-family: 'Courier New', monospace; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; padding: 10px 20px; cursor: pointer; margin-top: 8px; }
+  button:hover { background: #fbbf24; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; }
+  .tab { background: #0d0f14; border: 1px solid #1e2330; border-radius: 4px; color: #64748b; cursor: pointer; font-family: 'Courier New', monospace; font-size: 0.65rem; letter-spacing: 0.1em; padding: 6px 14px; text-transform: uppercase; }
+  .tab.active { background: #f0b429; border-color: #f0b429; color: #0d0f14; font-weight: 700; }
+  .zones { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+  .zone { border-radius: 4px; padding: 12px 14px; }
+  .zone.red { background: #1f0d0d; border: 1px solid #7f1d1d; }
+  .zone.green { background: #0d1f12; border: 1px solid #14532d; }
+  .zone-name { font-size: 0.6rem; letter-spacing: 0.15em; text-transform: uppercase; margin-bottom: 6px; }
+  .zone.red .zone-name { color: #ef4444; }
+  .zone.green .zone-name { color: #22c55e; }
+  .zone-range { font-size: 1rem; font-weight: 700; }
+  .zone.red .zone-range { color: #fca5a5; }
+  .zone.green .zone-range { color: #86efac; }
+  .zone-atr { font-size: 0.65rem; color: #475569; margin-top: 2px; }
+  .zone-signal { font-size: 0.6rem; margin-top: 4px; letter-spacing: 0.05em; }
+  .zone.red .zone-signal { color: #dc2626; }
+  .zone.green .zone-signal { color: #16a34a; }
+  .filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .filter-item { background: #0d0f14; border: 1px solid #1e2330; border-radius: 4px; padding: 8px 10px; font-size: 0.7rem; }
+  .filter-item span { color: #94a3b8; display: block; font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 2px; }
+  .empty { color: #334155; font-size: 0.75rem; text-align: center; padding: 24px; }
+</style>
+</head>
+<body>
+
+<h1>⚡ Volatility Zone Calculator</h1>
+<p class="subtitle">Structured Volatility Model · Day Trade &amp; Swing</p>
+
+<div class="panel">
+  <h2>Mode</h2>
+  <div class="tabs">
+    <div class="tab active" onclick="setMode('day')">⚡ Day Trade</div>
+    <div class="tab" onclick="setMode('swing')">📈 Swing</div>
+  </div>
+
+  <div class="row">
+    <div class="field">
+      <label>Sector</label>
+      <select id="sector">
+        <option value="tech">Technology</option>
+        <option value="fin">Financials</option>
+        <option value="comm">Comm. Services</option>
+        <option value="ind">Industrials</option>
+        <option value="health">Healthcare</option>
+        <option value="util">Utilities</option>
+      </select>
+    </div>
+    <div class="field">
+      <label id="openLabel">Day Open Price ($)</label>
+      <input type="number" id="openPrice" placeholder="e.g. 185.50" step="0.01">
+    </div>
+    <div class="field">
+      <label id="atrLabel">Daily ATR ($)</label>
+      <input type="number" id="atr" placeholder="e.g. 2.80" step="0.01">
+    </div>
+  </div>
+  <button onclick="calculate()">Calculate Zones →</button>
+</div>
+
+<div class="panel" id="results" style="display:none">
+  <h2>Zone Output</h2>
+  <div class="zones" id="zoneOutput"></div>
+</div>
+
+<div class="panel">
+  <h2 id="filterTitle">⚡ Day Trade Filters</h2>
+  <div class="filter-grid" id="filterGrid"></div>
+</div>
+
+<script>
+let mode = 'day';
+
+const DAY_MULTIPLES = {
+  tech:   { lr: [-1.6,-1.2], lb: [0.6,1.0],  mc: [1.2,2.2],  ur: [2.3,3.8] },
+  fin:    { lr: [-1.4,-1.0], lb: [0.6,1.0],  mc: [1.1,2.0],  ur: [2.2,3.5] },
+  comm:   { lr: [-1.5,-1.1], lb: [0.6,1.0],  mc: [1.2,2.1],  ur: [2.3,3.7] },
+  ind:    { lr: [-1.3,-0.9], lb: [0.5,0.9],  mc: [1.0,1.8],  ur: [2.0,3.2] },
+  health: { lr: [-1.2,-0.9], lb: [0.5,0.9],  mc: [1.0,1.7],  ur: [2.0,3.0] },
+  util:   { lr: [-1.0,-0.6], lb: [0.4,0.8],  mc: [0.8,1.5],  ur: [1.6,2.5] }
+};
+
+const SWING_MULTIPLES = {
+  tech:   { lr: [-2.6,-1.8], lb: [1.0,2.0],  mc: [2.5,4.5],  ur: [4.5,7.0] },
+  fin:    { lr: [-2.4,-1.6], lb: [1.0,1.8],  mc: [2.3,4.0],  ur: [4.2,6.5] },
+  comm:   { lr: [-2.5,-1.7], lb: [1.0,1.9],  mc: [2.4,4.3],  ur: [4.3,6.8] },
+  ind:    { lr: [-2.2,-1.4], lb: [0.9,1.6],  mc: [2.0,3.8],  ur: [4.0,6.0] },
+  health: { lr: [-2.1,-1.4], lb: [0.8,1.5],  mc: [2.0,3.6],  ur: [3.8,5.8] },
+  util:   { lr: [-1.6,-1.0], lb: [0.7,1.3],  mc: [1.8,3.0],  ur: [3.0,4.8] }
+};
+
+const DAY_FILTERS = [
+  { label: 'RVOL', value: '≥ 1.2x (ideal 1.5x+)' },
+  { label: 'VWAP', value: 'Above = Bullish / Below = Bearish' },
+  { label: 'Structure', value: 'HH/HL longs · LH/LL shorts' },
+  { label: 'Market', value: 'SPY/QQQ aligned' },
+  { label: 'Compression', value: 'Prior range < 0.8 ATR ideal' },
+  { label: 'Time Window', value: 'Skip first 20–40 min on news' },
+];
+
+const SWING_FILTERS = [
+  { label: 'Market Trend', value: 'SPY weekly must align' },
+  { label: 'Volume', value: 'Expanding into move (not fading)' },
+  { label: 'Compression', value: 'Prior week < 0.8 ATR ideal' },
+  { label: 'Entry Timing', value: '2–3 day base in bounce zone' },
+  { label: 'Structure', value: 'Must hold HL before entry' },
+  { label: 'Stop Loss', value: '1.0–2.0 ATR below entry' },
+];
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('.tab').forEach((t,i) => t.classList.toggle('active', (i===0&&m==='day')||(i===1&&m==='swing')));
+  document.getElementById('openLabel').textContent = m === 'day' ? 'Day Open Price ($)' : 'Month Open Price ($)';
+  document.getElementById('atrLabel').textContent = m === 'day' ? 'Daily ATR ($)' : 'Weekly ATR ($)';
+  document.getElementById('filterTitle').textContent = m === 'day' ? '⚡ Day Trade Filters' : '🧠 Swing Filter Rules';
+  renderFilters();
+  document.getElementById('results').style.display = 'none';
+}
+
+function renderFilters() {
+  const filters = mode === 'day' ? DAY_FILTERS : SWING_FILTERS;
+  document.getElementById('filterGrid').innerHTML = filters.map(f =>
+    `<div class="filter-item"><span>${f.label}</span>${f.value}</div>`
+  ).join('');
+}
+
+function fmt(n) { return '$' + n.toFixed(2); }
+
+function calculate() {
+  const open = parseFloat(document.getElementById('openPrice').value);
+  const atr  = parseFloat(document.getElementById('atr').value);
+  const sec  = document.getElementById('sector').value;
+  if (!open || !atr) { alert('Enter Open Price and ATR'); return; }
+
+  const mult = mode === 'day' ? DAY_MULTIPLES[sec] : SWING_MULTIPLES[sec];
+
+  const zones = [
+    { key:'lr', label:'Low Rejection', type:'red', signal:'BEARISH — Short signal', dir:-1 },
+    { key:'lb', label:'Low Bounce',    type:'green', signal:'BULLISH — Long entry zone', dir:1 },
+    { key:'mc', label:'Mid Carry',     type:'green', signal:'BULLISH — Target / hold', dir:1 },
+    { key:'ur', label:'Upper Rejection', type:'red', signal:'BEARISH — Exit longs / Short zone', dir:1 },
+  ];
+
+  document.getElementById('zoneOutput').innerHTML = zones.map(z => {
+    const [a, b] = mult[z.key];
+    const lo = open + a * atr;
+    const hi = open + b * atr;
+    const atrStr = a < 0
+      ? `${a.toFixed(1)} to ${b.toFixed(1)} ATR from open`
+      : `+${a.toFixed(1)} to +${b.toFixed(1)} ATR from open`;
+    return `<div class="zone ${z.type}">
+      <div class="zone-name">${z.label}</div>
+      <div class="zone-range">${fmt(Math.min(lo,hi))} – ${fmt(Math.max(lo,hi))}</div>
+      <div class="zone-atr">${atrStr}</div>
+      <div class="zone-signal">${z.signal}</div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('results').style.display = 'block';
+}
+
+renderFilters();
+</script>
+</body>
+</html>
